@@ -1,0 +1,22 @@
+[Unit]
+Description=immich server
+Documentation=https://github.com/immich-app/immich
+Requires=postgresql.service immich-machine-learning.service
+Wants=valkey.service
+After=postgresql.service valkey.service
+
+[Service]
+User=immich
+Group=immich
+UMask=0077
+Restart=on-failure
+WorkingDirectory=/var/lib/immich/app
+
+Environment=IMMICH_BUILD_DATA=/var/lib/immich/app
+Environment=NODE_ENV=production
+Environment=PATH=/usr/libexec/jellyfin-ffmpeg:/usr/bin
+EnvironmentFile=/var/lib/immich/env
+ExecStart=/usr/bin/node /var/lib/immich/app/dist/main
+
+[Install]
+WantedBy=multi-user.target

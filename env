@@ -1,0 +1,14 @@
+# Documentation: https://docs.immich.app/install/environment-variables
+
+DB_PASSWORD={SOME_RANDOM_PASSWORD}
+DB_USERNAME=immich
+
+DB_HOSTNAME=127.0.0.1
+IMMICH_CONFIG_MACHINE_LEARNING_URLS=http://127.0.0.1:3003
+
+# Use 0.0.0.0 for outside access
+IMMICH_HOST=127.0.0.1
+
+IMMICH_MEDIA_LOCATION=/var/lib/immich/upload
+REDIS_HOSTNAME=127.0.0.1
+TZ=America/New_York

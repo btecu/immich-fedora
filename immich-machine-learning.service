@@ -1,0 +1,18 @@
+[Unit]
+Description=immich machine-learning
+Documentation=https://github.com/immich-app/immich
+
+[Service]
+User=immich
+Group=immich
+UMask=0077
+Restart=on-failure
+WorkingDirectory=/var/lib/immich/app/machine-learning
+
+Environment=IMMICH_HOST=127.0.0.1
+Environment=MACHINE_LEARNING_CACHE_FOLDER=/var/lib/immich/cache
+Environment=PATH=/var/lib/immich/app/machine-learning/venv/bin:/usr/bin
+ExecStart=/usr/bin/env python -m immich_ml
+
+[Install]
+WantedBy=multi-user.target
