@@ -12,7 +12,7 @@ Install [Immich](https://github.com/immich-app/immich) (currently v4) on Fedora 
 ``` bash
 sudo dnf install \
         nodejs26 nodejs26-bin nodejs26-npm nodejs26-npm-bin \
-        python3.13 uv cargo binaryen git curl unzip \
+        python3.13 uv binaryen git curl unzip \
         perl-IO-Compress perl-IO-Compress-Brotli perl-Digest-SHA perl-Time-Piece \
         postgresql-server postgresql-contrib pgvector valkey restic
 ```
@@ -24,7 +24,7 @@ Immich needs libvips 8.19, which is newer than Fedora's. Install it from [Remi's
 ``` bash
 sudo dnf install https://rpms.remirepo.net/fedora/remi-release-45.rpm
 sudo dnf config-manager setopt remi.includepkgs='vips*'
-sudo dnf install vips-devel vips-heif vips-jxl vips-magick-im7
+sudo dnf install vips vips-heif vips-jxl vips-magick-im7
 ```
 
 libvips hands some formats to ImageMagick, where a crafted upload can [run code](https://github.com/immich-app/immich/security/advisories/GHSA-q89f-h332-8q2h). Block the unsafe ones, as Immich's Docker image does. This applies system-wide:

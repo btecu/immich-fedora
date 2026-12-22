@@ -1,0 +1,108 @@
+name: native-core
+
+# Builds Immich module on the latest Fedora
+
+on:
+  schedule:
+    # Look for a new Immich or Fedora release every 6 hours
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Immich version, such as v4.0.1. Leave empty for the latest
+
+permissions:
+  contents: read
+
+concurrency: native-core
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      fedora: ${{ steps.check.outputs.fedora }}
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - name: Check for a missing build
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          VERSION=${VERSION:-$(gh api repos/immich-app/immich/releases/latest --jq .tag_name)}
+          [[ $VERSION =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          FEDORA=$(docker run --rm registry.fedoraproject.org/fedora:latest rpm -E %fedora)
+
+          # A manual run always builds
+          BUILD=true
+          if [[ $EVENT == schedule ]]; then
+            ASSETS=$(gh release view "native-core-$VERSION" --json assets --jq '.assets[].name' || true)
+            [[ $(grep -c -- "-fc$FEDORA-" <<< "$ASSETS") != 2 ]] || BUILD=false
+          fi
+
+          printf '%s\n' "version=$VERSION" "fedora=$FEDORA" "build=$BUILD" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-26.04-arm' || 'ubuntu-latest' }}
+    strategy:
+      matrix:
+        arch: [x86_64, aarch64]
+    container: registry.fedoraproject.org/fedora:${{ needs.check.outputs.fedora }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      FEDORA: ${{ needs.check.outputs.fedora }}
+      FILE: native-core-${{ needs.check.outputs.version }}-fc${{ needs.check.outputs.fedora }}-${{ matrix.arch }}.tar.gz
+    steps:
+      - name: Install dependencies
+        run: |
+          dnf -y install "https://rpms.remirepo.net/fedora/remi-release-$FEDORA.rpm"
+          dnf -y install git-core nodejs26 nodejs26-bin nodejs26-npm nodejs26-npm-bin cargo vips-devel
+
+      - name: Build
+        run: |
+          git clone --depth=1 -b "$VERSION" https://github.com/immich-app/immich
+          cd immich
+          npm install --global "$(node -p 'require("./package.json").packageManager')"
+          pnpm --filter @immich/native-core install --frozen-lockfile
+          pnpm --filter @immich/native-core build
+
+      - name: Check that it loads
+        run: node -e 'import("./immich/native/crates/native_core_node/dist/index.js").then((core) => console.log(core.version(), core.vipsVersion()))'
+
+      - name: Pack
+        run: tar -czf "$FILE" -C immich/native/crates/native_core_node dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.FILE }}
+          path: ${{ env.FILE }}
+          if-no-files-found: error
+
+  release:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          TAG=native-core-$VERSION
+          gh release view "$TAG" > /dev/null || gh release create "$TAG" --title "native-core $VERSION" \
+            --notes "Prebuilt from [Immich $VERSION](https://github.com/immich-app/immich/tree/$VERSION/native), under Immich's AGPL-3.0 license."
+          gh release upload "$TAG" ./*.tar.gz --clobber

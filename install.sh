@@ -8,12 +8,20 @@ IMMICH_PATH=/var/lib/immich
 APP=$IMMICH_PATH/app
 BUILD=$IMMICH_PATH/build
 
+# Immich's Rust module, built by .github/workflows/native-core.yml
+NATIVE_CORE=https://github.com/btecu/immich-fedora/releases/download/native-core-$REV/native-core-$REV-fc$(rpm -E %fedora)-$(uname -m).tar.gz
+
 cd "$(dirname "$(realpath "$0")")"
 
 if [[ "$(id -un)" != immich ]]; then
   # Check before stopping Immich
-  if ! pkg-config --atleast-version=8.19 vips; then
+  if [[ -z "$(dnf -q repoquery --installed --whatprovides 'vips >= 8.19')" ]]; then
     echo "Immich needs libvips 8.19 or later. See README."
+    exit 1
+  fi
+
+  if ! curl -fsSL --head -o /dev/null $NATIVE_CORE; then
+    echo "Can't find the native-core build for Immich $REV on this Fedora version. See README."
     exit 1
   fi
 
@@ -51,8 +59,10 @@ curl -fsSL https://github.com/extism/js-pdk/releases/download/$EXTISM_JS/extism-
   gunzip > $HOME/.local/bin/extism-js
 chmod 700 $HOME/.local/bin/extism-js
 
+curl -fsSL $NATIVE_CORE | tar -xz -C native/crates/native_core_node
+
 # Server, web and core plugin
-FILTERS=(--filter @immich/native-core --filter @immich/sdk --filter @immich/plugin-sdk --filter @immich/plugin-core --filter immich --filter immich-web)
+FILTERS=(--filter @immich/sdk --filter @immich/plugin-sdk --filter @immich/plugin-core --filter immich --filter immich-web)
 pnpm "${FILTERS[@]}" install --frozen-lockfile
 pnpm "${FILTERS[@]}" --workspace-concurrency=1 build
 pnpm --filter immich --prod --no-optional deploy $BUILD/server
@@ -61,14 +71,16 @@ cp -a $BUILD/server/. LICENSE $APP/
 cp -a web/build $APP/www
 cp -a packages/plugin-core/dist packages/plugin-core/manifest.json $APP/plugins/immich-plugin-core/
 
-# Machine learning, on Fedora's build of the Python version Immich pins
+# Machine learning, on Fedora's build of the Python version Immich pins.
+# watchfiles only reloads development servers, and would need Rust to build
 UV_PROJECT_ENVIRONMENT=$APP/machine-learning/venv uv sync \
   --directory machine-learning \
   --python /usr/bin/python$(cat machine-learning/.python-version) \
   --frozen \
   --extra cpu \
   --no-dev \
-  --no-install-project
+  --no-install-project \
+  --no-install-package watchfiles
 cp -a machine-learning/immich_ml $APP/machine-learning/
 
 # GeoNames, for reverse geocoding
